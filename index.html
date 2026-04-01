@@ -149,14 +149,85 @@
         .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.85); z-index:1000; justify-content:center; align-items:center; cursor:pointer; }
         .modal-overlay.show { display:flex; }
         .modal-overlay img { max-width:90vw; max-height:90vh; border-radius:8px; cursor:default; }
+
+        /* PIN Lock Screen */
+        .lock-screen { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; background:var(--bg); }
+        .lock-box { background:var(--card); border-radius:16px; padding:40px; text-align:center; width:340px; max-width:90vw; }
+        .lock-box h2 { font-size:22px; margin-bottom:6px; }
+        .lock-box p { color:var(--text-dim); font-size:13px; margin-bottom:24px; }
+        .pin-inputs { display:flex; gap:10px; justify-content:center; margin-bottom:20px; }
+        .pin-inputs input { width:48px; height:56px; text-align:center; font-size:24px; font-weight:700; background:var(--bg); border:2px solid var(--border); color:var(--text); border-radius:10px; -webkit-text-security:disc; }
+        .pin-inputs input:focus { outline:none; border-color:var(--primary); }
+        .pin-error { color:var(--red); font-size:13px; min-height:20px; margin-bottom:12px; }
+        .lock-box .sub-actions { margin-top:16px; }
+        .lock-box .sub-actions a { color:var(--text-dim); font-size:12px; cursor:pointer; text-decoration:underline; }
+
+        /* PIN Setup */
+        .pin-setup { display:none; }
+        .pin-setup.active { display:block; }
+
+        /* Data sync bar */
+        .sync-bar { background:var(--card); border-radius:var(--radius); padding:14px 20px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+        .sync-bar .sync-info { font-size:13px; color:var(--text-dim); }
+        .sync-bar .sync-btns { display:flex; gap:8px; }
+        .sync-status { font-size:11px; color:var(--green); margin-top:4px; min-height:16px; }
+        input[type="file"].sync-file { display:none; }
     </style>
 </head>
 <body>
-<div class="container">
+
+<!-- ===== PIN Lock Screen ===== -->
+<div class="lock-screen" id="lockScreen">
+    <!-- First-time PIN setup -->
+    <div class="lock-box pin-setup" id="pinSetup">
+        <h2>PIN 설정</h2>
+        <p>앱 잠금용 PIN 4자리를 설정하세요</p>
+        <div class="pin-inputs">
+            <input type="tel" maxlength="1" class="new-pin" data-idx="0" inputmode="numeric">
+            <input type="tel" maxlength="1" class="new-pin" data-idx="1" inputmode="numeric">
+            <input type="tel" maxlength="1" class="new-pin" data-idx="2" inputmode="numeric">
+            <input type="tel" maxlength="1" class="new-pin" data-idx="3" inputmode="numeric">
+        </div>
+        <div class="pin-error" id="setupError"></div>
+        <button class="btn btn-primary" onclick="confirmSetupPin()" style="width:100%;">PIN 설정 완료</button>
+    </div>
+    <!-- PIN entry -->
+    <div class="lock-box" id="pinEntry" style="display:none;">
+        <h2>잠금 해제</h2>
+        <p>PIN 4자리를 입력하세요</p>
+        <div class="pin-inputs">
+            <input type="tel" maxlength="1" class="pin-digit" data-idx="0" inputmode="numeric">
+            <input type="tel" maxlength="1" class="pin-digit" data-idx="1" inputmode="numeric">
+            <input type="tel" maxlength="1" class="pin-digit" data-idx="2" inputmode="numeric">
+            <input type="tel" maxlength="1" class="pin-digit" data-idx="3" inputmode="numeric">
+        </div>
+        <div class="pin-error" id="pinError"></div>
+        <div class="sub-actions">
+            <a onclick="resetPin()">PIN 초기화 (데이터 유지)</a>
+        </div>
+    </div>
+</div>
+
+<!-- ===== Main App (hidden until PIN unlocked) ===== -->
+<div class="container" id="mainApp" style="display:none;">
     <header>
         <h1>월별 주식 포트폴리오</h1>
         <p>매월 1일 종가 기준 · 계좌별 스크린샷 관리</p>
     </header>
+
+    <!-- Data Sync Bar -->
+    <div class="sync-bar">
+        <div>
+            <div class="sync-info">다른 기기로 데이터를 옮기거나 백업할 수 있습니다</div>
+            <div class="sync-status" id="syncStatus"></div>
+        </div>
+        <div class="sync-btns">
+            <button class="btn btn-secondary" onclick="exportAllData()" style="font-size:12px;padding:7px 14px;">내보내기</button>
+            <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()" style="font-size:12px;padding:7px 14px;">가져오기</button>
+            <input type="file" id="importFile" class="sync-file" accept=".json" onchange="importAllData(event)">
+            <button class="btn btn-secondary" onclick="changePinPrompt()" style="font-size:12px;padding:7px 14px;">PIN 변경</button>
+        </div>
+    </div>
 
     <div class="top-bar">
         <label>기준 월:</label>
@@ -251,7 +322,6 @@
                 <h3>계좌별 비중</h3>
                 <select id="acctPieMode" onchange="renderPieCharts()" style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;font-size:12px;">
                     <option value="total">계좌별 총액</option>
-                    <option value="detail">계좌별 종목+현금</option>
                 </select>
             </div>
             <div class="pie-chart-wrap"><canvas id="accountPieChart"></canvas></div>
@@ -312,10 +382,212 @@
 </div>
 
 <script>
+// ==================== PIN LOCK ====================
+const storedPin = localStorage.getItem('appPin');
+
+function initPinScreen() {
+    if (!storedPin) {
+        // First time: show PIN setup
+        document.getElementById('pinSetup').classList.add('active');
+        document.getElementById('pinEntry').style.display = 'none';
+    } else {
+        // Show PIN entry
+        document.getElementById('pinSetup').classList.remove('active');
+        document.getElementById('pinEntry').style.display = 'block';
+    }
+    setupPinInputHandlers('.new-pin', () => {});
+    setupPinInputHandlers('.pin-digit', tryUnlock);
+    // Auto-focus first input
+    setTimeout(() => {
+        const first = document.querySelector(storedPin ? '.pin-digit' : '.new-pin');
+        if (first) first.focus();
+    }, 100);
+}
+
+function setupPinInputHandlers(selector, onComplete) {
+    const inputs = document.querySelectorAll(selector);
+    inputs.forEach((inp, i) => {
+        inp.addEventListener('input', e => {
+            inp.value = inp.value.replace(/[^0-9]/g, '');
+            if (inp.value && i < inputs.length - 1) inputs[i+1].focus();
+            if (i === inputs.length - 1 && inp.value) onComplete();
+        });
+        inp.addEventListener('keydown', e => {
+            if (e.key === 'Backspace' && !inp.value && i > 0) { inputs[i-1].focus(); inputs[i-1].value = ''; }
+        });
+        inp.addEventListener('paste', e => {
+            e.preventDefault();
+            const text = (e.clipboardData.getData('text') || '').replace(/[^0-9]/g, '').slice(0, 4);
+            text.split('').forEach((ch, j) => { if (inputs[j]) inputs[j].value = ch; });
+            if (text.length === 4) { inputs[3].focus(); onComplete(); }
+        });
+    });
+}
+
+function confirmSetupPin() {
+    const inputs = document.querySelectorAll('.new-pin');
+    const pin = Array.from(inputs).map(i => i.value).join('');
+    if (pin.length !== 4) {
+        document.getElementById('setupError').textContent = '4자리 숫자를 모두 입력하세요';
+        return;
+    }
+    localStorage.setItem('appPin', pin);
+    unlockApp();
+}
+
+function tryUnlock() {
+    const inputs = document.querySelectorAll('.pin-digit');
+    const pin = Array.from(inputs).map(i => i.value).join('');
+    if (pin.length !== 4) return;
+    if (pin === localStorage.getItem('appPin')) {
+        unlockApp();
+    } else {
+        document.getElementById('pinError').textContent = 'PIN이 일치하지 않습니다';
+        inputs.forEach(i => { i.value = ''; });
+        inputs[0].focus();
+    }
+}
+
+function unlockApp() {
+    document.getElementById('lockScreen').style.display = 'none';
+    document.getElementById('mainApp').style.display = 'block';
+    initApp();
+}
+
+function resetPin() {
+    if (confirm('PIN을 초기화합니다. 데이터는 유지됩니다.\n계속하시겠습니까?')) {
+        localStorage.removeItem('appPin');
+        location.reload();
+    }
+}
+
+function changePinPrompt() {
+    const newPin = prompt('새 PIN 4자리를 입력하세요:');
+    if (!newPin) return;
+    const cleaned = newPin.replace(/[^0-9]/g, '');
+    if (cleaned.length !== 4) { alert('4자리 숫자만 입력하세요.'); return; }
+    localStorage.setItem('appPin', cleaned);
+    document.getElementById('syncStatus').textContent = 'PIN이 변경되었습니다.';
+    setTimeout(() => { document.getElementById('syncStatus').textContent = ''; }, 3000);
+}
+
+// ==================== DATA EXPORT/IMPORT ====================
+function exportAllData() {
+    const exportData = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        portfolio: JSON.parse(localStorage.getItem('stockPortfolio2') || '{}'),
+        exchangeRates: JSON.parse(localStorage.getItem('exchangeRates') || '{}'),
+        targetAllocation: JSON.parse(localStorage.getItem('targetAllocation') || '{}')
+    };
+    const json = JSON.stringify(exportData, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `portfolio_backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    document.getElementById('syncStatus').textContent = `내보내기 완료 (${new Date().toLocaleTimeString()})`;
+}
+
+function importAllData(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        try {
+            const imported = JSON.parse(e.target.result);
+            if (!imported.portfolio) { alert('올바른 백업 파일이 아닙니다.'); return; }
+
+            const mode = confirm(
+                '가져오기 방식을 선택하세요:\n\n' +
+                '[확인] 기존 데이터에 병합 (기존 + 새 데이터)\n' +
+                '[취소] 기존 데이터를 완전히 교체'
+            );
+
+            if (mode) {
+                // Merge
+                const existing = JSON.parse(localStorage.getItem('stockPortfolio2') || '{}');
+                const incoming = imported.portfolio;
+                Object.keys(incoming).forEach(month => {
+                    if (!existing[month]) {
+                        existing[month] = incoming[month];
+                    } else {
+                        incoming[month].accounts.forEach(newAcct => {
+                            const existIdx = existing[month].accounts.findIndex(a => a.name === newAcct.name);
+                            if (existIdx >= 0) existing[month].accounts[existIdx] = newAcct;
+                            else existing[month].accounts.push(newAcct);
+                        });
+                    }
+                });
+                localStorage.setItem('stockPortfolio2', JSON.stringify(existing));
+            } else {
+                // Replace
+                localStorage.setItem('stockPortfolio2', JSON.stringify(imported.portfolio));
+            }
+
+            // Exchange rates & targets: always merge (overwrite per key)
+            if (imported.exchangeRates) {
+                const er = JSON.parse(localStorage.getItem('exchangeRates') || '{}');
+                Object.assign(er, imported.exchangeRates);
+                localStorage.setItem('exchangeRates', JSON.stringify(er));
+            }
+            if (imported.targetAllocation) {
+                const ta = JSON.parse(localStorage.getItem('targetAllocation') || '{}');
+                Object.assign(ta, imported.targetAllocation);
+                localStorage.setItem('targetAllocation', JSON.stringify(ta));
+            }
+
+            document.getElementById('syncStatus').textContent = `가져오기 완료! (${new Date().toLocaleTimeString()})`;
+            // Reload state
+            data = JSON.parse(localStorage.getItem('stockPortfolio2') || '{}');
+            exchangeRates = JSON.parse(localStorage.getItem('exchangeRates') || '{}');
+            targetAlloc = JSON.parse(localStorage.getItem('targetAllocation') || '{}');
+            renderAll();
+        } catch (err) {
+            alert('파일을 읽을 수 없습니다: ' + err.message);
+        }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+}
+
+// ==================== INIT ====================
+initPinScreen();
+
+function initApp() {
+    // Reload state from localStorage
+    data = JSON.parse(localStorage.getItem('stockPortfolio2') || '{}');
+    exchangeRates = JSON.parse(localStorage.getItem('exchangeRates') || '{}');
+    targetAlloc = JSON.parse(localStorage.getItem('targetAllocation') || '{}');
+
+    const now = new Date();
+    const curMonthVal = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    document.getElementById('monthInput').value = curMonthVal;
+    if (exchangeRates[curMonthVal]) {
+        document.getElementById('exchangeRate').value = exchangeRates[curMonthVal].toLocaleString();
+    }
+
+    // Upload event listeners
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInput = document.getElementById('fileInput');
+    uploadArea.addEventListener('click', () => fileInput.click());
+    uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+    uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+    uploadArea.addEventListener('drop', e => { e.preventDefault(); uploadArea.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
+    fileInput.addEventListener('change', e => { handleFiles(e.target.files); fileInput.value=''; });
+
+    document.getElementById('monthInput').addEventListener('change', () => {
+        const m = document.getElementById('monthInput').value;
+        document.getElementById('exchangeRate').value = exchangeRates[m] ? exchangeRates[m].toLocaleString() : '';
+    });
+
+    renderAll();
+}
+
 // ==================== STATE ====================
-let data = JSON.parse(localStorage.getItem('stockPortfolio2') || '{}');
-let exchangeRates = JSON.parse(localStorage.getItem('exchangeRates') || '{}');
-let targetAlloc = JSON.parse(localStorage.getItem('targetAllocation') || '{}');
+let data = {};
+let exchangeRates = {};
+let targetAlloc = {};
 let editorImages = [];
 let chart = null;
 let accountPieChart = null;
@@ -340,30 +612,7 @@ function hexAlpha(hex, alpha) {
     return `rgba(${r},${g},${b},${alpha})`;
 }
 
-const now = new Date();
-const curMonthVal = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-document.getElementById('monthInput').value = curMonthVal;
-
-// Load exchange rate for current month
-if (exchangeRates[curMonthVal]) {
-    document.getElementById('exchangeRate').value = exchangeRates[curMonthVal].toLocaleString();
-}
-document.getElementById('monthInput').addEventListener('change', () => {
-    const m = document.getElementById('monthInput').value;
-    document.getElementById('exchangeRate').value = exchangeRates[m] ? exchangeRates[m].toLocaleString() : '';
-});
-
-renderAll();
-
 // ==================== UPLOAD ====================
-const uploadArea = document.getElementById('uploadArea');
-const fileInput = document.getElementById('fileInput');
-uploadArea.addEventListener('click', () => fileInput.click());
-uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
-uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
-uploadArea.addEventListener('drop', e => { e.preventDefault(); uploadArea.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
-fileInput.addEventListener('change', e => { handleFiles(e.target.files); fileInput.value=''; });
-
 function handleFiles(files) {
     if (!files.length) return;
     const toLoad = Math.min(files.length, 3);
@@ -789,7 +1038,18 @@ function renderPieCharts() {
     sec.style.display = 'grid';
 
     const grandTotal = mdata.accounts.reduce((s,a) => s+a.total, 0);
-    const acctPieMode = document.getElementById('acctPieMode').value;
+
+    // Update acctPieMode dropdown with account names
+    const sel = document.getElementById('acctPieMode');
+    const curVal = sel.value;
+    sel.innerHTML = '<option value="total">계좌별 총액</option>';
+    mdata.accounts.forEach(a => {
+        sel.innerHTML += `<option value="${a.name}">${a.name} 종목+현금</option>`;
+    });
+    // Restore selection if still valid
+    if ([...sel.options].some(o => o.value === curVal)) sel.value = curVal;
+    else sel.value = 'total';
+    const acctPieMode = sel.value;
 
     // ===== First pie: 계좌별 비중 =====
     const pie1Labels = [];
@@ -805,20 +1065,21 @@ function renderPieCharts() {
             pie1Colors.push(colors.stocks[0]);
         });
     } else {
-        // 계좌별 종목+현금 퍼센트 (계좌 내부 비중)
-        mdata.accounts.forEach(a => {
-            const colors = getAccountColors(a.broker);
-            a.stocks.forEach((st, si) => {
-                pie1Labels.push(`${a.name} · ${st.name}`);
+        // 선택된 계좌의 종목+현금
+        const acct = mdata.accounts.find(a => a.name === acctPieMode);
+        if (acct) {
+            const colors = getAccountColors(acct.broker);
+            acct.stocks.forEach((st, si) => {
+                pie1Labels.push(st.name);
                 pie1Values.push(st.value);
                 pie1Colors.push(colors.stocks[Math.min(si, colors.stocks.length-1)]);
             });
-            if (a.cash > 0) {
-                pie1Labels.push(`${a.name} · 현금`);
-                pie1Values.push(a.cash);
+            if (acct.cash > 0) {
+                pie1Labels.push('현금');
+                pie1Values.push(acct.cash);
                 pie1Colors.push(colors.cash);
             }
-        });
+        }
     }
 
     if (accountPieChart) accountPieChart.destroy();
