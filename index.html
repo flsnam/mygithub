@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>월별 주식 포트폴리오 트래커</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <style>
+        :root {
+            --bg: #0f1118; --card: #1a1d2e; --border: #2a2d3e;
+            --primary: #6c5ce7; --primary-hover: #7d6ff0;
+            --green: #00b894; --red: #e74c3c;
+            --text: #e8e8e8; --text-dim: #8a8a9a; --radius: 12px;
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:'Segoe UI',-apple-system,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+        .container { max-width:1200px; margin:0 auto; padding:24px; }
+        header { text-align:center; padding:24px 0 20px; }
+        header h1 { font-size:26px; font-weight:700; margin-bottom:4px; }
+        header p { color:var(--text-dim); font-size:13px; }
+
+        .top-bar { display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+        .top-bar label { font-size:14px; color:var(--text-dim); }
+        .top-bar input[type="month"] { background:var(--card); border:1px solid var(--border); color:var(--text); padding:8px 14px; border-radius:8px; font-size:14px; }
+
+        .upload-area { background:var(--card); border:2px dashed var(--border); border-radius:var(--radius); padding:32px; text-align:center; cursor:pointer; transition:all .2s; margin-bottom:20px; }
+        .upload-area:hover,.upload-area.dragover { border-color:var(--primary); background:#1e2136; }
+        .upload-area input { display:none; }
+        .upload-area .icon { font-size:40px; margin-bottom:8px; }
+        .upload-area h3 { font-size:16px; margin-bottom:4px; }
+        .upload-area p { color:var(--text-dim); font-size:12px; }
+
+        .editor { display:none; margin-bottom:24px; }
+        .editor.active { display:block; }
+        .editor-grid { display:grid; grid-template-columns:340px 1fr; gap:16px; align-items:start; }
+        @media(max-width:800px){ .editor-grid{grid-template-columns:1fr;} }
+
+        .img-viewer { background:var(--card); border-radius:var(--radius); padding:12px; position:sticky; top:24px; }
+        .img-slots { display:flex; flex-direction:column; gap:8px; }
+        .img-slot { display:flex; align-items:center; gap:8px; padding:8px; background:var(--bg); border-radius:8px; border:2px solid transparent; cursor:pointer; }
+        .img-slot.active { border-color:var(--primary); }
+        .img-slot .slot-num { font-size:12px; font-weight:700; color:var(--primary); min-width:20px; }
+        .img-slot img { width:48px; height:48px; border-radius:4px; object-fit:cover; }
+        .img-slot .slot-label { font-size:11px; color:var(--text-dim); flex:1; }
+        .img-slot .slot-remove { background:none; border:none; color:var(--red); cursor:pointer; font-size:14px; padding:2px 4px; }
+        .img-viewer .main-img { width:100%; max-height:480px; object-fit:contain; border-radius:8px; background:#000; margin-top:10px; }
+        .img-viewer .slot-info { font-size:11px; color:var(--text-dim); margin-top:6px; text-align:center; }
+
+        .account-form { background:var(--card); border-radius:var(--radius); padding:20px; }
+        .account-form h3 { font-size:16px; margin-bottom:14px; }
+        .form-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+        .form-group label { display:block; font-size:11px; color:var(--text-dim); margin-bottom:4px; text-transform:uppercase; letter-spacing:.4px; }
+        .form-group input,.form-group select { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); padding:9px 12px; border-radius:8px; font-size:14px; }
+        .form-group input:focus { outline:none; border-color:var(--primary); }
+
+        .stock-list-header { display:grid; grid-template-columns:24px 2.2fr 1fr 1.5fr 28px; gap:6px; font-size:11px; color:var(--text-dim); margin-bottom:6px; padding:0 2px; text-transform:uppercase; letter-spacing:.4px; }
+        .stock-row { display:grid; grid-template-columns:24px 2.2fr 1fr 1.5fr 28px; gap:6px; margin-bottom:6px; align-items:center; }
+        .stock-row.dragging { opacity:.4; }
+        .stock-row.drag-over { border-top:2px solid var(--primary); }
+        .stock-row input { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); padding:8px 10px; border-radius:6px; font-size:13px; }
+        .stock-row input:focus { outline:none; border-color:var(--primary); }
+        .stock-row .drag-handle { cursor:grab; color:var(--text-dim); font-size:14px; text-align:center; user-select:none; }
+        .stock-row .drag-handle:active { cursor:grabbing; }
+        .stock-row .del-btn { background:none; border:none; color:var(--red); cursor:pointer; font-size:16px; text-align:center; padding:4px; border-radius:4px; }
+        .stock-row .del-btn:hover { background:rgba(231,76,60,.15); }
+
+        .btn-row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+        .btn { padding:9px 18px; border-radius:8px; border:none; font-size:13px; font-weight:600; cursor:pointer; transition:all .15s; }
+        .btn-primary { background:var(--primary); color:#fff; }
+        .btn-primary:hover { background:var(--primary-hover); }
+        .btn-secondary { background:var(--border); color:var(--text); }
+        .btn-secondary:hover { background:#3a3d5e; }
+        .dup-warning { background:rgba(231,76,60,.12); border:1px solid rgba(231,76,60,.3); color:#e74c3c; padding:8px 12px; border-radius:8px; font-size:12px; margin-top:10px; display:none; }
+
+        .summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:20px; }
+        .summary-card { background:var(--card); border-radius:var(--radius); padding:18px; }
+        .summary-card .label { font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.4px; margin-bottom:5px; }
+        .summary-card .value { font-size:22px; font-weight:700; }
+        .positive { color:var(--green); }
+        .negative { color:var(--red); }
+
+        .chart-section { background:var(--card); border-radius:var(--radius); padding:20px; margin-bottom:20px; }
+        .chart-section .chart-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px; }
+        .chart-section h3 { font-size:15px; }
+        .chart-filter select { background:var(--bg); border:1px solid var(--border); color:var(--text); padding:6px 12px; border-radius:6px; font-size:13px; }
+        .chart-container { position:relative; height:280px; }
+
+        .history h3 { font-size:17px; margin-bottom:14px; }
+        .month-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+        .month-tab { padding:7px 14px; background:var(--card); border:1px solid var(--border); border-radius:8px; color:var(--text); cursor:pointer; font-size:13px; transition:all .15s; }
+        .month-tab:hover,.month-tab.active { background:var(--primary); border-color:var(--primary); }
+        .month-tab .x { margin-left:6px; opacity:.6; }
+        .month-tab .x:hover { opacity:1; }
+
+        .qty-toggle { display:flex; align-items:center; gap:8px; margin-bottom:14px; }
+        .qty-toggle label { font-size:13px; color:var(--text-dim); cursor:pointer; }
+        .qty-toggle input[type="checkbox"] { accent-color:var(--primary); }
+
+        .account-group { background:var(--card); border-radius:var(--radius); margin-bottom:14px; overflow:hidden; }
+        .account-group-header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; background:#222540; cursor:pointer; flex-wrap:wrap; gap:8px; }
+        .account-group-header h4 { font-size:15px; }
+        .account-group-header .amounts { display:flex; gap:14px; font-size:13px; align-items:center; flex-wrap:wrap; }
+        .account-group-header .amounts span { color:var(--text-dim); }
+        .account-group-header .amounts strong { color:var(--text); }
+
+        .account-group table { width:100%; border-collapse:collapse; }
+        .account-group th { padding:10px 16px; text-align:left; font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.4px; background:#1e2136; }
+        .account-group td { padding:10px 16px; font-size:13px; border-top:1px solid var(--border); }
+        .account-group tr:hover td { background:#1e2136; }
+        .account-group .total-row { font-weight:700; background:#1a1d2e; }
+        .qty-change { font-size:11px; margin-left:4px; }
+
+        .empty-state { text-align:center; padding:50px 20px; color:var(--text-dim); }
+        .empty-state .icon { font-size:56px; margin-bottom:12px; }
+        .export-row { display:flex; justify-content:flex-end; gap:8px; margin-bottom:14px; }
+
+        .account-images { display:flex; gap:6px; padding:10px 16px; overflow-x:auto; background:#15172a; }
+        .account-images img { height:80px; border-radius:6px; cursor:pointer; border:2px solid transparent; }
+        .account-images img:hover { border-color:var(--primary); }
+
+        .pie-section { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:20px; }
+        @media(max-width:800px){ .pie-section{grid-template-columns:1fr;} }
+        .pie-card { background:var(--card); border-radius:var(--radius); padding:20px; }
+        .pie-card h3 { font-size:15px; margin-bottom:14px; }
+        .pie-chart-wrap { position:relative; height:240px; display:flex; justify-content:center; }
+        .pie-legend { margin-top:10px; }
+        .pie-legend-item { display:flex; align-items:center; gap:8px; font-size:12px; padding:3px 0; }
+        .pie-legend-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+        .target-section { background:var(--card); border-radius:var(--radius); padding:20px; margin-bottom:20px; }
+        .target-section h3 { font-size:15px; margin-bottom:14px; }
+        .target-header { display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr; gap:8px; font-size:11px; color:var(--text-dim); margin-bottom:6px; padding:0 2px; text-transform:uppercase; letter-spacing:.4px; }
+        .target-row { display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr; gap:8px; margin-bottom:6px; align-items:center; font-size:13px; padding:8px 2px; border-bottom:1px solid var(--border); }
+        .target-row:last-child { border-bottom:none; }
+        .target-row input { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); padding:6px 8px; border-radius:6px; font-size:13px; text-align:right; }
+        .target-row input:focus { outline:none; border-color:var(--primary); }
+        .target-row .name { font-weight:600; }
+        .target-row .diff-bar { height:6px; border-radius:3px; margin-top:3px; }
+        .target-total { display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr; gap:8px; padding:10px 2px 0; font-size:13px; font-weight:700; border-top:2px solid var(--border); margin-top:4px; }
+        .target-warn { font-size:11px; color:var(--red); margin-top:8px; }
+
+        .exchange-bar { display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+        .exchange-bar label { font-size:13px; color:var(--text-dim); }
+        .exchange-bar input { background:var(--card); border:1px solid var(--border); color:var(--text); padding:7px 12px; border-radius:8px; font-size:14px; width:140px; text-align:right; }
+        .exchange-bar .unit { font-size:13px; color:var(--text-dim); }
+        .cash-detail { font-size:12px; margin-top:4px; }
+
+        .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.85); z-index:1000; justify-content:center; align-items:center; cursor:pointer; }
+        .modal-overlay.show { display:flex; }
+        .modal-overlay img { max-width:90vw; max-height:90vh; border-radius:8px; cursor:default; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>월별 주식 포트폴리오</h1>
+        <p>매월 1일 종가 기준 · 계좌별 스크린샷 관리</p>
+    </header>
+
+    <div class="top-bar">
+        <label>기준 월:</label>
+        <input type="month" id="monthInput">
+    </div>
+
+    <div class="exchange-bar">
+        <label>원/달러 환율:</label>
+        <span class="unit">1 USD =</span>
+        <input type="text" id="exchangeRate" placeholder="예: 1,380" oninput="formatNumberInput(this)" onchange="saveExchangeRate()">
+        <span class="unit">KRW</span>
+    </div>
+
+    <div class="upload-area" id="uploadArea">
+        <input type="file" id="fileInput" accept="image/*" multiple>
+        <div class="icon">📷</div>
+        <h3>계좌 스크린샷 업로드</h3>
+        <p>클릭 또는 드래그 · 최대 3장 · 1번부터 순서대로 OCR 처리됩니다</p>
+    </div>
+
+    <div class="editor" id="editor">
+        <div class="editor-grid">
+            <div class="img-viewer">
+                <div class="img-slots" id="imgSlots"></div>
+                <img class="main-img" id="mainImg" src="">
+                <div class="slot-info" id="slotInfo"></div>
+            </div>
+            <div class="account-form">
+                <h3>계좌 정보 입력</h3>
+                <p style="font-size:12px;color:var(--text-dim);margin-bottom:14px;">
+                    왼쪽 이미지를 참고하여 입력 · OCR 자동인식으로 자동 채우기 가능
+                </p>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>계좌명 (스크린샷 상단)</label>
+                        <input type="text" id="accountName" placeholder="예: ISA(중개형)">
+                    </div>
+                    <div class="form-group">
+                        <label>증권사</label>
+                        <select id="broker">
+                            <option value="">선택</option>
+                            <option>미래에셋증권</option>
+                            <option>메리츠증권</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>총 평가금액 (가장 큰 숫자)</label>
+                        <input type="text" id="totalAmount" placeholder="예: 90,853,220" oninput="formatNumberInput(this)">
+                    </div>
+                    <div class="form-group">
+                        <label>현금 잔고</label>
+                        <input type="text" id="cashAmount" placeholder="예: 39,135,065" oninput="formatNumberInput(this)">
+                    </div>
+                </div>
+                <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+                <h3 style="margin-bottom:10px;">보유 종목 <span style="font-size:11px;color:var(--text-dim);font-weight:400;">≡ 드래그하여 순서 변경</span></h3>
+                <div class="stock-list-header">
+                    <span></span><span>종목명</span><span>수량(주)</span><span>평가금액(원)</span><span></span>
+                </div>
+                <div id="stockEntries"></div>
+                <div class="dup-warning" id="dupWarning"></div>
+                <div id="ocrProgress" style="display:none;margin-top:10px;">
+                    <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;" id="ocrStatus">OCR 처리 중...</div>
+                    <div style="background:var(--border);border-radius:4px;height:6px;overflow:hidden;">
+                        <div id="ocrFill" style="background:var(--primary);height:100%;width:0%;transition:width .3s;border-radius:4px;"></div>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button class="btn btn-secondary" onclick="runOCR()" id="ocrBtn">🔍 OCR 자동인식</button>
+                    <button class="btn btn-secondary" onclick="addRow()">+ 종목</button>
+                    <button class="btn btn-secondary" onclick="addMultipleRows()">+5 종목</button>
+                    <button class="btn btn-primary" onclick="saveAccount()">저장</button>
+                    <button class="btn btn-secondary" onclick="closeEditor()">취소</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="summary" id="summaryCards" style="display:none;">
+        <div class="summary-card"><div class="label">전체 총액</div><div class="value" id="sumTotal">-</div><div class="cash-detail" id="sumTotalUsd"></div></div>
+        <div class="summary-card"><div class="label">총 현금</div><div class="value" id="sumCash">-</div><div class="cash-detail" id="sumCashMom"></div></div>
+        <div class="summary-card"><div class="label">전월 대비</div><div class="value" id="sumMom">-</div></div>
+        <div class="summary-card"><div class="label">누적 수익률</div><div class="value" id="sumCum">-</div></div>
+        <div class="summary-card"><div class="label">원/달러 환율</div><div class="value" id="sumRate">-</div><div class="cash-detail" id="sumRateMom"></div></div>
+    </div>
+
+    <div class="pie-section" id="pieSection" style="display:none;">
+        <div class="pie-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <h3>계좌별 비중</h3>
+                <select id="acctPieMode" onchange="renderPieCharts()" style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;font-size:12px;">
+                    <option value="total">계좌별 총액</option>
+                    <option value="detail">계좌별 종목+현금</option>
+                </select>
+            </div>
+            <div class="pie-chart-wrap"><canvas id="accountPieChart"></canvas></div>
+            <div class="pie-legend" id="accountPieLegend"></div>
+        </div>
+        <div class="pie-card">
+            <h3>계좌 + 종목 + 현금 비중</h3>
+            <div class="pie-chart-wrap"><canvas id="cashPieChart"></canvas></div>
+            <div class="pie-legend" id="cashPieLegend"></div>
+        </div>
+    </div>
+
+    <div class="target-section" id="targetSection" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3>목표 비율 vs 현재 비율</h3>
+            <button class="btn btn-secondary" style="font-size:11px;padding:6px 12px;" onclick="saveTargets()">목표 저장</button>
+        </div>
+        <div class="target-header">
+            <span>항목</span><span style="text-align:right">현재 금액</span><span style="text-align:right">현재 비율</span><span style="text-align:right">목표 비율</span><span style="text-align:right">차이</span>
+        </div>
+        <div id="targetRows"></div>
+        <div class="target-total" id="targetTotal"></div>
+        <div class="target-warn" id="targetWarn"></div>
+    </div>
+
+    <div class="chart-section" id="chartSection" style="display:none;">
+        <div class="chart-header">
+            <h3>월별 자산 추이</h3>
+            <div class="chart-filter">
+                <select id="chartFilter" onchange="renderChart()">
+                    <option value="__all__">전체 합산</option>
+                </select>
+            </div>
+        </div>
+        <div class="chart-container"><canvas id="portfolioChart"></canvas></div>
+    </div>
+
+    <div class="history" id="historySection">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3>월별 기록</h3>
+            <div class="export-row"><button class="btn btn-secondary" onclick="exportCSV()">CSV 내보내기</button></div>
+        </div>
+        <div class="month-tabs" id="monthTabs"></div>
+        <div class="qty-toggle" id="qtyToggle" style="display:none;">
+            <input type="checkbox" id="showQtyChange" onchange="reShowMonth()">
+            <label for="showQtyChange">전월 대비 수량 변동 표시</label>
+        </div>
+        <div id="monthContent"></div>
+        <div class="empty-state" id="emptyState">
+            <div class="icon">📭</div>
+            <p>아직 기록이 없습니다.<br>스크린샷을 업로드하여 시작하세요!</p>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="modal" onclick="closeModal()">
+    <img id="modalImg" src="" onclick="event.stopPropagation()">
+</div>
+
+<script>
+// ==================== STATE ====================
+let data = JSON.parse(localStorage.getItem('stockPortfolio2') || '{}');
+let exchangeRates = JSON.parse(localStorage.getItem('exchangeRates') || '{}');
+let targetAlloc = JSON.parse(localStorage.getItem('targetAllocation') || '{}');
+let editorImages = [];
+let chart = null;
+let accountPieChart = null;
+let cashPieChart = null;
+let currentMonth = null;
+
+const PIE_COLORS = ['#6c5ce7','#00b894','#e17055','#0984e3','#fdcb6e','#e84393','#00cec9','#d63031','#55efc4','#a29bfe'];
+
+// 계좌별 색상: 미래에셋=노란, 메리츠=빨간, 현금=파란 계열
+const ACCOUNT_COLOR_MAP = {
+    '미래에셋증권': { stocks: ['#f9ca24','#f0b723','#e8a51e','#dfa019','#d4950f','#c98a08','#bd7f00','#b27500','#a66b00','#996000'], cash: '#3498db' },
+    '메리츠증권':  { stocks: ['#e74c3c','#d63a2e','#c0392b','#b33025','#a52820','#99201b','#8c1a16','#7f1511','#72100c','#660b07'], cash: '#2980b9' },
+};
+const DEFAULT_ACCOUNT_COLORS = { stocks: ['#6c5ce7','#7d6ff0','#8e82f5','#9f95fa','#b0a8ff','#c1bbff','#d2ceff','#e3e1ff'], cash: '#2474a8' };
+
+function getAccountColors(broker) {
+    return ACCOUNT_COLOR_MAP[broker] || DEFAULT_ACCOUNT_COLORS;
+}
+
+function hexAlpha(hex, alpha) {
+    const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+    return `rgba(${r},${g},${b},${alpha})`;
+}
+
+const now = new Date();
+const curMonthVal = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+document.getElementById('monthInput').value = curMonthVal;
+
+// Load exchange rate for current month
+if (exchangeRates[curMonthVal]) {
+    document.getElementById('exchangeRate').value = exchangeRates[curMonthVal].toLocaleString();
+}
+document.getElementById('monthInput').addEventListener('change', () => {
+    const m = document.getElementById('monthInput').value;
+    document.getElementById('exchangeRate').value = exchangeRates[m] ? exchangeRates[m].toLocaleString() : '';
+});
+
+renderAll();
+
+// ==================== UPLOAD ====================
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+uploadArea.addEventListener('drop', e => { e.preventDefault(); uploadArea.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', e => { handleFiles(e.target.files); fileInput.value=''; });
+
+function handleFiles(files) {
+    if (!files.length) return;
+    const toLoad = Math.min(files.length, 3);
+    editorImages = [];
+    let loaded = 0;
+    for (let i = 0; i < toLoad; i++) {
+        const reader = new FileReader();
+        const idx = i;
+        reader.onload = e => {
+            editorImages[idx] = e.target.result;
+            loaded++;
+            if (loaded === toLoad) openEditor();
+        };
+        reader.readAsDataURL(files[i]);
+    }
+}
+
+// ==================== EDITOR ====================
+function openEditor() {
+    document.getElementById('editor').classList.add('active');
+    renderImgSlots();
+    document.getElementById('accountName').value = '';
+    document.getElementById('broker').value = '';
+    document.getElementById('totalAmount').value = '';
+    document.getElementById('cashAmount').value = '';
+    document.getElementById('stockEntries').innerHTML = '';
+    for (let i = 0; i < 5; i++) addRow();
+    document.getElementById('editor').scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+function renderImgSlots() {
+    const container = document.getElementById('imgSlots');
+    container.innerHTML = '';
+    editorImages.forEach((src, i) => {
+        const div = document.createElement('div');
+        div.className = 'img-slot' + (i === 0 ? ' active' : '');
+        div.onclick = () => selectSlot(i);
+        div.innerHTML = `
+            <span class="slot-num">#${i+1}</span>
+            <img src="${src}">
+            <span class="slot-label">${i+1}번 스크린샷</span>
+            <button class="slot-remove" onclick="event.stopPropagation();removeSlot(${i})">✕</button>
+        `;
+        container.appendChild(div);
+    });
+    if (editorImages.length > 0) {
+        document.getElementById('mainImg').src = editorImages[0];
+        document.getElementById('slotInfo').textContent = `#1 표시 중 · ${editorImages.length}/3장`;
+    }
+    if (editorImages.length < 3) {
+        const addDiv = document.createElement('div');
+        addDiv.className = 'img-slot';
+        addDiv.style.justifyContent = 'center';
+        addDiv.style.cursor = 'pointer';
+        addDiv.innerHTML = `<span style="font-size:12px;color:var(--text-dim);">+ 이미지 추가 (최대 3장)</span>`;
+        addDiv.onclick = () => {
+            const inp = document.createElement('input');
+            inp.type = 'file'; inp.accept = 'image/*';
+            inp.onchange = e => {
+                const f = e.target.files[0];
+                if (!f) return;
+                const r = new FileReader();
+                r.onload = ev => { editorImages.push(ev.target.result); renderImgSlots(); };
+                r.readAsDataURL(f);
+            };
+            inp.click();
+        };
+        container.appendChild(addDiv);
+    }
+}
+
+function selectSlot(idx) {
+    document.querySelectorAll('.img-slot').forEach((s,i) => s.classList.toggle('active', i===idx));
+    document.getElementById('mainImg').src = editorImages[idx];
+    document.getElementById('slotInfo').textContent = `#${idx+1} 표시 중 · ${editorImages.length}/3장`;
+}
+
+function removeSlot(idx) {
+    editorImages.splice(idx, 1);
+    renderImgSlots();
+}
+
+function closeEditor() {
+    document.getElementById('editor').classList.remove('active');
+    editorImages = [];
+}
+
+// ==================== STOCK ROWS (drag & drop) ====================
+let dragRow = null;
+
+function addRow() {
+    const container = document.getElementById('stockEntries');
+    const div = document.createElement('div');
+    div.className = 'stock-row';
+    div.draggable = true;
+    div.innerHTML = `
+        <span class="drag-handle" title="드래그하여 순서 변경">≡</span>
+        <input type="text" class="s-name" placeholder="종목명">
+        <input type="text" class="s-qty" placeholder="수량" oninput="formatNumberInput(this)">
+        <input type="text" class="s-val" placeholder="평가금액" oninput="formatNumberInput(this)">
+        <button class="del-btn" onclick="this.parentElement.remove()">✕</button>
+    `;
+    div.addEventListener('dragstart', e => { dragRow = div; div.classList.add('dragging'); });
+    div.addEventListener('dragend', () => { dragRow = null; div.classList.remove('dragging'); document.querySelectorAll('.stock-row').forEach(r=>r.classList.remove('drag-over')); });
+    div.addEventListener('dragover', e => { e.preventDefault(); if (dragRow && dragRow !== div) div.classList.add('drag-over'); });
+    div.addEventListener('dragleave', () => div.classList.remove('drag-over'));
+    div.addEventListener('drop', e => {
+        e.preventDefault(); div.classList.remove('drag-over');
+        if (dragRow && dragRow !== div) container.insertBefore(dragRow, div);
+    });
+    container.appendChild(div);
+    return div;
+}
+
+function addMultipleRows() { for (let i=0;i<5;i++) addRow(); }
+
+function formatNumberInput(el) {
+    const raw = el.value.replace(/[^0-9]/g,'');
+    if (raw) el.value = parseInt(raw).toLocaleString();
+}
+function parseNum(str) { return parseInt((str||'0').replace(/[^0-9]/g,''))||0; }
+
+// ==================== SAVE ====================
+function saveAccount() {
+    const month = document.getElementById('monthInput').value;
+    if (!month) { alert('기준 월을 선택해주세요.'); return; }
+    const accountName = document.getElementById('accountName').value.trim();
+    if (!accountName) { alert('계좌명을 입력해주세요.'); return; }
+
+    const broker = document.getElementById('broker').value;
+    const total = parseNum(document.getElementById('totalAmount').value);
+    const cash = parseNum(document.getElementById('cashAmount').value);
+
+    const rows = document.querySelectorAll('.stock-row');
+    const seen = new Set();
+    const stocks = [];
+    rows.forEach(row => {
+        const name = row.querySelector('.s-name').value.trim();
+        const qty = parseNum(row.querySelector('.s-qty').value);
+        const value = parseNum(row.querySelector('.s-val').value);
+        if (name && value > 0 && !seen.has(name)) {
+            seen.add(name);
+            stocks.push({ name, qty, value });
+        }
+    });
+
+    if (stocks.length === 0 && total === 0) { alert('종목 또는 총액을 입력해주세요.'); return; }
+
+    if (!data[month]) data[month] = { accounts: [] };
+    const existIdx = data[month].accounts.findIndex(a => a.name === accountName);
+    const account = {
+        name: accountName, broker,
+        total: total || (cash + stocks.reduce((s,st) => s+st.value, 0)),
+        cash, stocks, images: [...editorImages],
+        savedAt: new Date().toISOString()
+    };
+
+    if (existIdx >= 0) data[month].accounts[existIdx] = account;
+    else data[month].accounts.push(account);
+
+    // Also save exchange rate if entered
+    const rateVal = parseNum(document.getElementById('exchangeRate').value);
+    if (rateVal > 0) { exchangeRates[month] = rateVal; localStorage.setItem('exchangeRates', JSON.stringify(exchangeRates)); }
+
+    localStorage.setItem('stockPortfolio2', JSON.stringify(data));
+    closeEditor();
+    document.getElementById('dupWarning').style.display = 'none';
+    renderAll();
+}
+
+// ==================== RENDER ====================
+function saveExchangeRate() {
+    const month = document.getElementById('monthInput').value;
+    const rate = parseNum(document.getElementById('exchangeRate').value);
+    if (month && rate > 0) {
+        exchangeRates[month] = rate;
+        localStorage.setItem('exchangeRates', JSON.stringify(exchangeRates));
+        renderSummary();
+    }
+}
+
+function renderAll() {
+    renderMonthTabs();
+    renderSummary();
+    renderPieCharts();
+    renderTargetAllocation();
+    renderChartFilter();
+    renderChart();
+}
+
+function getMonths() { return Object.keys(data).sort(); }
+
+function getAllAccountNames() {
+    const names = new Set();
+    Object.values(data).forEach(m => m.accounts.forEach(a => names.add(a.name)));
+    return [...names];
+}
+
+function getMonthTotal(month, acctFilter) {
+    if (!data[month]) return 0;
+    const accts = acctFilter && acctFilter !== '__all__'
+        ? data[month].accounts.filter(a => a.name === acctFilter)
+        : data[month].accounts;
+    return accts.reduce((s,a) => s+a.total, 0);
+}
+
+function getMonthCash(month, acctFilter) {
+    if (!data[month]) return 0;
+    const accts = acctFilter && acctFilter !== '__all__'
+        ? data[month].accounts.filter(a => a.name === acctFilter)
+        : data[month].accounts;
+    return accts.reduce((s,a) => s+a.cash, 0);
+}
+
+function fmtMonth(m) { const [y,mo]=m.split('-'); return `${y}년 ${parseInt(mo)}월`; }
+function fmtNum(n) { return n.toLocaleString()+'원'; }
+
+// Month tabs
+function renderMonthTabs() {
+    const months = getMonths();
+    const tabs = document.getElementById('monthTabs');
+    const empty = document.getElementById('emptyState');
+    tabs.innerHTML = '';
+    if (months.length === 0) {
+        empty.style.display = 'block';
+        document.getElementById('monthContent').innerHTML = '';
+        document.getElementById('qtyToggle').style.display = 'none';
+        return;
+    }
+    empty.style.display = 'none';
+    months.forEach(m => {
+        const btn = document.createElement('button');
+        btn.className = 'month-tab';
+        btn.innerHTML = `${fmtMonth(m)} <span class="x" onclick="event.stopPropagation();deleteMonth('${m}')">✕</span>`;
+        btn.onclick = () => showMonth(m);
+        tabs.appendChild(btn);
+    });
+    showMonth(months[months.length-1]);
+}
+
+function reShowMonth() { if (currentMonth) showMonth(currentMonth); }
+
+function showMonth(month) {
+    currentMonth = month;
+    document.querySelectorAll('.month-tab').forEach(t => t.classList.remove('active'));
+    const months = getMonths();
+    const idx = months.indexOf(month);
+    const tabs = document.querySelectorAll('.month-tab');
+    if (idx>=0 && tabs[idx]) tabs[idx].classList.add('active');
+
+    const mdata = data[month];
+    if (!mdata) return;
+
+    const showQty = document.getElementById('showQtyChange').checked;
+    const prevMonth = idx > 0 ? months[idx-1] : null;
+    const prevData = prevMonth ? data[prevMonth] : null;
+
+    document.getElementById('qtyToggle').style.display = months.length >= 2 ? 'flex' : 'none';
+
+    const content = document.getElementById('monthContent');
+    content.innerHTML = '';
+
+    mdata.accounts.forEach((acct, aIdx) => {
+        const stockTotal = acct.stocks.reduce((s,st) => s+st.value, 0);
+        const prevAcct = prevData ? prevData.accounts.find(a => a.name === acct.name) : null;
+
+        let html = `<div class="account-group">`;
+        html += `<div class="account-group-header">
+            <h4>${acct.name}${acct.broker ? ` <span style="color:var(--text-dim);font-size:12px;font-weight:400;">(${acct.broker})</span>` : ''}</h4>
+            <div class="amounts">
+                <span>총액 <strong>${fmtNum(acct.total)}</strong></span>
+                <span>현금 <strong>${fmtNum(acct.cash)}</strong></span>
+                <span>주식 <strong>${fmtNum(stockTotal)}</strong></span>
+                <button class="btn btn-secondary" style="padding:4px 10px;font-size:11px;margin-left:4px;" onclick="event.stopPropagation();editAccount('${month}',${aIdx})">수정</button>
+                <button class="btn" style="padding:4px 10px;font-size:11px;background:var(--red);color:#fff;" onclick="event.stopPropagation();deleteAccount('${month}',${aIdx})">삭제</button>
+            </div>
+        </div>`;
+
+        if (acct.images && acct.images.length > 0) {
+            html += `<div class="account-images">`;
+            acct.images.forEach((src,i) => {
+                html += `<img src="${src}" title="#${i+1}" onclick="event.stopPropagation();openModal(this.src)">`;
+            });
+            html += `</div>`;
+        }
+
+        if (acct.stocks.length > 0) {
+            const showQtyCol = showQty && prevAcct;
+            html += `<div class="account-body"><table><thead><tr>
+                <th>종목명</th><th>수량</th>${showQtyCol ? '<th>변동</th>' : ''}<th>평가금액</th><th>비중</th>
+            </tr></thead><tbody>`;
+
+            acct.stocks.forEach(st => {
+                const pct = stockTotal > 0 ? (st.value/stockTotal*100).toFixed(1) : 0;
+                let qtyChangeHtml = '';
+                if (showQtyCol) {
+                    const prevSt = prevAcct.stocks.find(s => s.name === st.name);
+                    const prevQty = prevSt ? prevSt.qty : 0;
+                    const diff = st.qty - prevQty;
+                    if (diff > 0) qtyChangeHtml = `<td><span class="qty-change positive">+${diff.toLocaleString()}</span></td>`;
+                    else if (diff < 0) qtyChangeHtml = `<td><span class="qty-change negative">${diff.toLocaleString()}</span></td>`;
+                    else if (prevQty === 0) qtyChangeHtml = `<td><span class="qty-change positive">신규</span></td>`;
+                    else qtyChangeHtml = `<td><span class="qty-change" style="color:var(--text-dim)">-</span></td>`;
+                }
+                html += `<tr>
+                    <td><strong>${st.name}</strong></td>
+                    <td>${st.qty.toLocaleString()}주</td>
+                    ${qtyChangeHtml}
+                    <td>${fmtNum(st.value)}</td>
+                    <td>${pct}%</td>
+                </tr>`;
+            });
+
+            // Show stocks that existed in prev month but not now
+            if (showQtyCol && prevAcct) {
+                prevAcct.stocks.forEach(pst => {
+                    if (!acct.stocks.find(s => s.name === pst.name)) {
+                        html += `<tr style="opacity:.5;">
+                            <td><strong>${pst.name}</strong></td>
+                            <td>0주</td>
+                            <td><span class="qty-change negative">-${pst.qty.toLocaleString()} (매도)</span></td>
+                            <td>-</td><td>-</td>
+                        </tr>`;
+                    }
+                });
+            }
+
+            html += `<tr class="total-row">
+                <td>소계</td>
+                <td>${acct.stocks.reduce((s,st)=>s+st.qty,0).toLocaleString()}주</td>
+                ${showQtyCol ? '<td></td>' : ''}
+                <td>${fmtNum(stockTotal)}</td><td>100%</td>
+            </tr></tbody></table></div>`;
+        }
+        html += `</div>`;
+        content.innerHTML += html;
+    });
+}
+
+// Summary
+function renderSummary() {
+    const months = getMonths();
+    const cards = document.getElementById('summaryCards');
+    if (months.length === 0) { cards.style.display='none'; return; }
+    cards.style.display = 'grid';
+    const latest = months[months.length-1];
+    const total = getMonthTotal(latest);
+    const cash = getMonthCash(latest);
+    document.getElementById('sumTotal').textContent = fmtNum(total);
+    document.getElementById('sumCash').textContent = fmtNum(cash);
+
+    // USD conversion
+    const rate = exchangeRates[latest];
+    const usdEl = document.getElementById('sumTotalUsd');
+    if (rate && rate > 0) {
+        usdEl.textContent = `≈ $${(total/rate).toLocaleString(undefined,{maximumFractionDigits:0})} USD`;
+        usdEl.style.color = 'var(--text-dim)';
+    } else {
+        usdEl.textContent = '';
+    }
+
+    // Exchange rate card
+    const rateEl = document.getElementById('sumRate');
+    const rateMomEl = document.getElementById('sumRateMom');
+    if (rate && rate > 0) {
+        rateEl.textContent = `${rate.toLocaleString()}원`;
+        if (months.length >= 2) {
+            const prevRate = exchangeRates[months[months.length-2]];
+            if (prevRate && prevRate > 0) {
+                const rateDiff = rate - prevRate;
+                const ratePct = ((rateDiff/prevRate)*100).toFixed(1);
+                const sign = rateDiff >= 0 ? '+' : '';
+                rateMomEl.innerHTML = `전월대비 <span class="${rateDiff>=0?'negative':'positive'}">${sign}${rateDiff.toLocaleString()}원 (${sign}${ratePct}%)</span>`;
+            } else {
+                rateMomEl.textContent = '전월 환율 미입력';
+                rateMomEl.style.color = 'var(--text-dim)';
+            }
+        } else { rateMomEl.textContent = ''; }
+    } else {
+        rateEl.textContent = '미입력';
+        rateEl.style.color = 'var(--text-dim)';
+        rateMomEl.textContent = '';
+    }
+
+    // Cash MoM
+    const cashMomEl = document.getElementById('sumCashMom');
+    if (months.length >= 2) {
+        const prevCash = getMonthCash(months[months.length-2]);
+        const cashDiff = cash - prevCash;
+        const cashPct = prevCash > 0 ? ((cashDiff/prevCash)*100).toFixed(1) : 0;
+        const sign = cashDiff >= 0 ? '+' : '';
+        cashMomEl.innerHTML = `전월대비 <span class="${cashDiff>=0?'positive':'negative'}">${sign}${cashDiff.toLocaleString()}원 (${sign}${cashPct}%)</span>`;
+    } else {
+        cashMomEl.textContent = '';
+    }
+
+    if (months.length >= 2) {
+        const prev = getMonthTotal(months[months.length-2]);
+        const mom = ((total-prev)/prev*100).toFixed(2);
+        const el = document.getElementById('sumMom');
+        el.textContent = (mom>=0?'+':'')+mom+'%';
+        el.className = 'value '+(mom>=0?'positive':'negative');
+
+        const first = getMonthTotal(months[0]);
+        const cum = ((total-first)/first*100).toFixed(2);
+        const el2 = document.getElementById('sumCum');
+        el2.textContent = (cum>=0?'+':'')+cum+'%';
+        el2.className = 'value '+(cum>=0?'positive':'negative');
+    } else {
+        ['sumMom','sumCum'].forEach(id => { const e=document.getElementById(id); e.textContent='-'; e.className='value'; });
+    }
+}
+
+// Pie Charts
+function renderPieCharts() {
+    const months = getMonths();
+    const sec = document.getElementById('pieSection');
+    if (months.length === 0) { sec.style.display = 'none'; return; }
+
+    const latest = months[months.length-1];
+    const mdata = data[latest];
+    if (!mdata || mdata.accounts.length === 0) { sec.style.display = 'none'; return; }
+    sec.style.display = 'grid';
+
+    const grandTotal = mdata.accounts.reduce((s,a) => s+a.total, 0);
+    const acctPieMode = document.getElementById('acctPieMode').value;
+
+    // ===== First pie: 계좌별 비중 =====
+    const pie1Labels = [];
+    const pie1Values = [];
+    const pie1Colors = [];
+
+    if (acctPieMode === 'total') {
+        // 계좌별 총액
+        mdata.accounts.forEach(a => {
+            const colors = getAccountColors(a.broker);
+            pie1Labels.push(a.name);
+            pie1Values.push(a.total);
+            pie1Colors.push(colors.stocks[0]);
+        });
+    } else {
+        // 계좌별 종목+현금 퍼센트 (계좌 내부 비중)
+        mdata.accounts.forEach(a => {
+            const colors = getAccountColors(a.broker);
+            a.stocks.forEach((st, si) => {
+                pie1Labels.push(`${a.name} · ${st.name}`);
+                pie1Values.push(st.value);
+                pie1Colors.push(colors.stocks[Math.min(si, colors.stocks.length-1)]);
+            });
+            if (a.cash > 0) {
+                pie1Labels.push(`${a.name} · 현금`);
+                pie1Values.push(a.cash);
+                pie1Colors.push(colors.cash);
+            }
+        });
+    }
+
+    if (accountPieChart) accountPieChart.destroy();
+    const pie1Total = pie1Values.reduce((s,v) => s+v, 0);
+    accountPieChart = new Chart(document.getElementById('accountPieChart').getContext('2d'), {
+        type: 'doughnut',
+        data: {
+            labels: pie1Labels,
+            datasets: [{ data: pie1Values, backgroundColor: pie1Colors, borderColor: '#0f1118', borderWidth: 2 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: c => `${c.label}: ${c.raw.toLocaleString()}원 (${(c.raw/pie1Total*100).toFixed(1)}%)` } }
+            }
+        }
+    });
+
+    const legend1 = document.getElementById('accountPieLegend');
+    legend1.innerHTML = pie1Labels.map((name, i) => {
+        const pct = (pie1Values[i]/pie1Total*100).toFixed(1);
+        return `<div class="pie-legend-item"><span class="pie-legend-dot" style="background:${pie1Colors[i]}"></span>${name} — ${fmtNum(pie1Values[i])} (${pct}%)</div>`;
+    }).join('');
+
+    // ===== Second pie: 계좌 + 종목 + 현금 (고정 색상) =====
+    const detailLabels = [];
+    const detailValues = [];
+    const detailColors = [];
+
+    mdata.accounts.forEach(a => {
+        const colors = getAccountColors(a.broker);
+        a.stocks.forEach((st, si) => {
+            detailLabels.push(`${a.name} · ${st.name}`);
+            detailValues.push(st.value);
+            detailColors.push(colors.stocks[Math.min(si, colors.stocks.length-1)]);
+        });
+        if (a.cash > 0) {
+            detailLabels.push(`${a.name} · 현금`);
+            detailValues.push(a.cash);
+            detailColors.push(colors.cash);
+        }
+    });
+
+    if (cashPieChart) cashPieChart.destroy();
+    cashPieChart = new Chart(document.getElementById('cashPieChart').getContext('2d'), {
+        type: 'doughnut',
+        data: {
+            labels: detailLabels,
+            datasets: [{ data: detailValues, backgroundColor: detailColors, borderColor: '#0f1118', borderWidth: 2 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: c => `${c.label}: ${c.raw.toLocaleString()}원 (${(c.raw/grandTotal*100).toFixed(1)}%)` } }
+            }
+        }
+    });
+
+    const legend2 = document.getElementById('cashPieLegend');
+    legend2.innerHTML = detailLabels.map((name, i) => {
+        const pct = (detailValues[i]/grandTotal*100).toFixed(1);
+        return `<div class="pie-legend-item"><span class="pie-legend-dot" style="background:${detailColors[i]}"></span>${name} — ${fmtNum(detailValues[i])} (${pct}%)</div>`;
+    }).join('');
+}
+
+// Target Allocation (종목별 + 현금)
+function renderTargetAllocation() {
+    const months = getMonths();
+    const sec = document.getElementById('targetSection');
+    if (months.length === 0) { sec.style.display = 'none'; return; }
+    sec.style.display = 'block';
+
+    const latest = months[months.length-1];
+    const mdata = data[latest];
+    if (!mdata || mdata.accounts.length === 0) { sec.style.display = 'none'; return; }
+
+    const grandTotal = mdata.accounts.reduce((s,a) => s+a.total, 0);
+    if (grandTotal === 0) return;
+
+    // Build items: individual stocks + cash per account
+    const items = [];
+    mdata.accounts.forEach(acct => {
+        // Each stock in this account
+        acct.stocks.forEach(st => {
+            const key = acct.name + '::' + st.name;
+            items.push({ key, label: st.name, account: acct.name, value: st.value, isCash: false });
+        });
+        // Cash for this account
+        if (acct.cash > 0 || acct.total > 0) {
+            const key = acct.name + '::현금';
+            items.push({ key, label: '현금', account: acct.name, value: acct.cash, isCash: true });
+        }
+    });
+
+    const container = document.getElementById('targetRows');
+    container.innerHTML = '';
+
+    // Group items by account
+    const accountNames = [...new Set(items.map(it => it.account))];
+    const itemsByAccount = {};
+    accountNames.forEach(name => { itemsByAccount[name] = items.filter(it => it.account === name); });
+
+    accountNames.forEach((acctName, acctIdx) => {
+        const acctItems = itemsByAccount[acctName];
+
+        // Account header
+        const sep = document.createElement('div');
+        sep.style.cssText = 'grid-column:1/-1;font-size:12px;font-weight:700;color:var(--primary);padding:10px 2px 4px;border-top:1px solid var(--border);margin-top:4px;';
+        if (acctIdx === 0) sep.style.borderTop = 'none';
+        sep.textContent = acctName;
+        container.appendChild(sep);
+
+        // Each item row
+        acctItems.forEach(item => {
+            const currentPct = (item.value / grandTotal * 100);
+            const savedTarget = targetAlloc[item.key] !== undefined ? targetAlloc[item.key] : '';
+            const targetPct = savedTarget !== '' ? parseFloat(savedTarget) : null;
+            const diff = targetPct !== null ? (currentPct - targetPct) : null;
+
+            const div = document.createElement('div');
+            div.className = 'target-row';
+
+            let diffHtml = '<span style="color:var(--text-dim)">-</span>';
+            let barHtml = '';
+            if (diff !== null) {
+                const absDiff = Math.abs(diff);
+                const color = diff > 1 ? 'var(--red)' : diff < -1 ? 'var(--green)' : 'var(--text-dim)';
+                const sign = diff >= 0 ? '+' : '';
+                diffHtml = `<span style="color:${color};font-weight:600;">${sign}${diff.toFixed(1)}%p</span>`;
+
+                const targetVal = grandTotal * targetPct / 100;
+                const moveAmt = item.value - targetVal;
+                if (Math.abs(moveAmt) > 10000) {
+                    const moveDir = moveAmt > 0 ? '줄이기' : '늘리기';
+                    diffHtml += `<div style="font-size:10px;color:var(--text-dim);margin-top:2px;">${Math.abs(Math.round(moveAmt)).toLocaleString()}원 ${moveDir}</div>`;
+                }
+
+                const barWidth = Math.min(absDiff * 5, 100);
+                const barColor = diff > 1 ? 'var(--red)' : diff < -1 ? '#0984e3' : 'var(--text-dim)';
+                barHtml = `<div class="diff-bar" style="width:${barWidth}%;background:${barColor};"></div>`;
+            }
+
+            const nameStyle = item.isCash ? 'color:var(--text-dim);font-style:italic;' : '';
+            div.innerHTML = `
+                <div class="name" style="${nameStyle}">${item.label}</div>
+                <div style="text-align:right">${fmtNum(item.value)}</div>
+                <div style="text-align:right">${currentPct.toFixed(1)}%</div>
+                <div><input type="text" class="target-input" data-key="${item.key}" value="${savedTarget !== '' ? savedTarget : ''}" placeholder="%" style="text-align:right;" oninput="this.value=this.value.replace(/[^0-9.]/g,'')"></div>
+                <div style="text-align:right">${diffHtml}${barHtml}</div>
+            `;
+            container.appendChild(div);
+        });
+
+        // Account subtotal
+        const acctTotal = acctItems.reduce((s,it) => s+it.value, 0);
+        const acctCurrentPct = (acctTotal / grandTotal * 100);
+        const acctTargetSum = acctItems.reduce((s,it) => {
+            const t = targetAlloc[it.key];
+            return s + (t !== undefined ? parseFloat(t) : 0);
+        }, 0);
+        const acctHasTarget = acctItems.some(it => targetAlloc[it.key] !== undefined);
+        const acctDiff = acctHasTarget ? (acctCurrentPct - acctTargetSum) : null;
+
+        const sub = document.createElement('div');
+        sub.className = 'target-row';
+        sub.style.cssText = 'font-weight:700;font-size:12px;background:rgba(108,92,231,0.08);border-radius:6px;padding:8px 2px;';
+
+        let subDiffHtml = '';
+        if (acctDiff !== null) {
+            const c = acctDiff > 1 ? 'var(--red)' : acctDiff < -1 ? 'var(--green)' : 'var(--text-dim)';
+            const s = acctDiff >= 0 ? '+' : '';
+            subDiffHtml = `<span style="color:${c}">${s}${acctDiff.toFixed(1)}%p</span>`;
+        } else { subDiffHtml = '-'; }
+
+        sub.innerHTML = `
+            <div>${acctName} 소계</div>
+            <div style="text-align:right">${fmtNum(acctTotal)}</div>
+            <div style="text-align:right">${acctCurrentPct.toFixed(1)}%</div>
+            <div style="text-align:right;${acctHasTarget?'':'color:var(--text-dim)'}">${acctHasTarget ? acctTargetSum.toFixed(1)+'%' : '-'}</div>
+            <div style="text-align:right">${subDiffHtml}</div>
+        `;
+        container.appendChild(sub);
+    });
+
+    // Grand total row
+    const totalEl = document.getElementById('targetTotal');
+    const numAccounts = accountNames.length;
+    const activeKeys = items.map(it => it.key);
+    const totalTargetSum = activeKeys.reduce((s,k) => s + (parseFloat(targetAlloc[k]) || 0), 0);
+    const avgTarget = numAccounts > 0 ? (totalTargetSum / numAccounts) : 0;
+    const expectedTotal = numAccounts * 100;
+    const isBalanced = Math.abs(totalTargetSum - expectedTotal) <= 0.1 || totalTargetSum === 0;
+
+    totalEl.innerHTML = `
+        <div>전체 합계 (${numAccounts}계좌)</div>
+        <div style="text-align:right">${fmtNum(grandTotal)}</div>
+        <div style="text-align:right">100%</div>
+        <div style="text-align:right;${!isBalanced && totalTargetSum>0?'color:var(--red)':''}">${totalTargetSum > 0 ? (totalTargetSum/numAccounts).toFixed(1)+'%' : '-'}<div style="font-size:10px;color:var(--text-dim);font-weight:400;">(${totalTargetSum.toFixed(0)}% ÷ ${numAccounts})</div></div>
+        <div></div>
+    `;
+
+    const warn = document.getElementById('targetWarn');
+    // Each account should sum to 100%
+    const badAccounts = accountNames.filter(name => {
+        const acctKeys = itemsByAccount[name].map(it => it.key);
+        const acctSum = acctKeys.reduce((s,k) => s + (parseFloat(targetAlloc[k]) || 0), 0);
+        return acctSum > 0 && Math.abs(acctSum - 100) > 0.1;
+    });
+    if (badAccounts.length > 0) {
+        warn.textContent = `다음 계좌의 목표 비율 합이 100%가 아닙니다: ${badAccounts.join(', ')}`;
+        warn.style.display = 'block';
+    } else {
+        warn.style.display = 'none';
+    }
+}
+
+function saveTargets() {
+    const inputs = document.querySelectorAll('.target-input');
+    inputs.forEach(inp => {
+        const key = inp.dataset.key;
+        const val = inp.value.trim();
+        if (val !== '') targetAlloc[key] = parseFloat(val);
+        else delete targetAlloc[key];
+    });
+    localStorage.setItem('targetAllocation', JSON.stringify(targetAlloc));
+    renderTargetAllocation();
+}
+
+// Chart filter
+function renderChartFilter() {
+    const sel = document.getElementById('chartFilter');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="__all__">전체 합산</option>';
+    getAllAccountNames().forEach(name => {
+        sel.innerHTML += `<option value="${name}">${name}</option>`;
+    });
+    sel.value = cur || '__all__';
+    if (!sel.value) sel.value = '__all__';
+}
+
+// Chart
+function renderChart() {
+    const months = getMonths();
+    const sec = document.getElementById('chartSection');
+    if (months.length === 0) { sec.style.display='none'; return; }
+    sec.style.display = 'block';
+
+    const filter = document.getElementById('chartFilter').value;
+    const labels = months.map(fmtMonth);
+    const totals = months.map(m => getMonthTotal(m, filter));
+    const returns = totals.map((v,i) => {
+        if (i===0 || totals[0]===0) return 0;
+        return ((v-totals[0])/totals[0]*100);
+    });
+
+    if (chart) chart.destroy();
+    const ctx = document.getElementById('portfolioChart').getContext('2d');
+    const filterLabel = filter === '__all__' ? '전체' : filter;
+    chart = new Chart(ctx, {
+        type:'line',
+        data:{
+            labels,
+            datasets:[
+                { label:`${filterLabel} 총 자산`, data:totals, borderColor:'#6c5ce7', backgroundColor:'rgba(108,92,231,.1)', fill:true, tension:.3, yAxisID:'y', pointRadius:5, pointHoverRadius:7 },
+                { label:'누적 수익률 (%)', data:returns, borderColor:'#00b894', borderDash:[5,5], tension:.3, yAxisID:'y1', pointRadius:4, pointHoverRadius:6 }
+            ]
+        },
+        options:{
+            responsive:true, maintainAspectRatio:false,
+            interaction:{ mode:'index', intersect:false },
+            plugins:{
+                tooltip:{
+                    callbacks:{
+                        label: c => c.datasetIndex===0
+                            ? `자산: ${c.raw.toLocaleString()}원`
+                            : `수익률: ${c.raw>=0?'+':''}${c.raw.toFixed(2)}%`
+                    }
+                }
+            },
+            scales:{
+                y:{ position:'left', ticks:{ color:'#8a8a9a', callback:v=>(v/10000).toLocaleString()+'만' }, grid:{color:'#2a2d3e'} },
+                y1:{ position:'right', ticks:{ color:'#00b894', callback:v=>v.toFixed(1)+'%' }, grid:{drawOnChartArea:false} },
+                x:{ ticks:{color:'#8a8a9a'}, grid:{color:'#2a2d3e'} }
+            }
+        }
+    });
+}
+
+// ==================== ACTIONS ====================
+function deleteMonth(month) {
+    if (!confirm(`${fmtMonth(month)} 전체 데이터를 삭제하시겠습니까?`)) return;
+    delete data[month];
+    localStorage.setItem('stockPortfolio2', JSON.stringify(data));
+    renderAll();
+}
+
+function deleteAccount(month, idx) {
+    const acct = data[month].accounts[idx];
+    if (!confirm(`"${acct.name}" 계좌를 삭제하시겠습니까?`)) return;
+    data[month].accounts.splice(idx, 1);
+    if (data[month].accounts.length === 0) delete data[month];
+    localStorage.setItem('stockPortfolio2', JSON.stringify(data));
+    renderAll();
+}
+
+function editAccount(month, idx) {
+    const acct = data[month].accounts[idx];
+    editorImages = acct.images ? [...acct.images] : [];
+    document.getElementById('monthInput').value = month;
+    document.getElementById('editor').classList.add('active');
+
+    renderImgSlots();
+    document.getElementById('accountName').value = acct.name;
+    document.getElementById('broker').value = acct.broker || '';
+    document.getElementById('totalAmount').value = acct.total ? acct.total.toLocaleString() : '';
+    document.getElementById('cashAmount').value = acct.cash ? acct.cash.toLocaleString() : '';
+
+    const container = document.getElementById('stockEntries');
+    container.innerHTML = '';
+    acct.stocks.forEach(st => {
+        const row = addRow();
+        row.querySelector('.s-name').value = st.name;
+        row.querySelector('.s-qty').value = st.qty.toLocaleString();
+        row.querySelector('.s-val').value = st.value.toLocaleString();
+    });
+    addRow(); addRow();
+    document.getElementById('editor').scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+function openModal(src) {
+    document.getElementById('modalImg').src = src;
+    document.getElementById('modal').classList.add('show');
+}
+function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+function exportCSV() {
+    const months = getMonths();
+    if (months.length === 0) { alert('내보낼 데이터가 없습니다.'); return; }
+    let csv = '\uFEFF월,계좌명,증권사,총액,현금,종목명,수량,평가금액\n';
+    months.forEach(month => {
+        data[month].accounts.forEach(acct => {
+            if (acct.stocks.length === 0) csv += `${fmtMonth(month)},${acct.name},${acct.broker},${acct.total},${acct.cash},,,\n`;
+            else acct.stocks.forEach(st => {
+                csv += `${fmtMonth(month)},${acct.name},${acct.broker},${acct.total},${acct.cash},${st.name},${st.qty},${st.value}\n`;
+            });
+        });
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+    a.download = `주식포트폴리오_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+}
+
+// ==================== OCR ====================
+function invertImage(dataUrl) {
+    return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = img.width; c.height = img.height;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const id = ctx.getImageData(0,0,c.width,c.height);
+            const d = id.data;
+            for (let i=0; i<d.length; i+=4) { d[i]=255-d[i]; d[i+1]=255-d[i+1]; d[i+2]=255-d[i+2]; }
+            ctx.putImageData(id, 0, 0);
+            resolve(c.toDataURL('image/png'));
+        };
+        img.src = dataUrl;
+    });
+}
+
+async function runOCR() {
+    if (editorImages.length === 0) { alert('먼저 이미지를 업로드해주세요.'); return; }
+
+    const btn = document.getElementById('ocrBtn');
+    const progress = document.getElementById('ocrProgress');
+    const fill = document.getElementById('ocrFill');
+    const status = document.getElementById('ocrStatus');
+    btn.disabled = true; btn.textContent = '처리 중...';
+    progress.style.display = 'block'; fill.style.width = '0%';
+
+    let allLinesByImage = [];
+
+    // Process images in order: #1 → #2 → #3
+    for (let i = 0; i < editorImages.length; i++) {
+        status.textContent = `#${i+1} 이미지 전처리(색반전) 중...`;
+        const inverted = await invertImage(editorImages[i]);
+        status.textContent = `#${i+1} 이미지 OCR 인식 중...`;
+        try {
+            const result = await Tesseract.recognize(inverted, 'kor+eng', {
+                logger: m => {
+                    if (m.status === 'recognizing text')
+                        fill.style.width = ((i+m.progress)/editorImages.length*100)+'%';
+                }
+            });
+            const lines = result.data.text.split('\n').map(l=>l.trim()).filter(l=>l);
+            allLinesByImage.push(lines);
+        } catch(err) {
+            console.error('OCR error:', err);
+            allLinesByImage.push([]);
+        }
+    }
+
+    fill.style.width = '100%';
+    status.textContent = 'OCR 완료! 결과를 분석 중...';
+    parseAndFillOCR(allLinesByImage);
+    btn.disabled = false; btn.textContent = '🔍 OCR 자동인식';
+    setTimeout(() => { progress.style.display='none'; }, 1500);
+}
+
+function parseAndFillOCR(linesByImage) {
+    // Flatten but process #1 first for account name detection
+    const firstLines = linesByImage[0] || [];
+    const allLines = linesByImage.flat();
+
+    console.log('OCR all lines:', allLines);
+
+    // 1. Account name from first image (top area)
+    const accountInput = document.getElementById('accountName');
+    if (!accountInput.value) {
+        for (const line of firstLines.slice(0, 15)) {
+            // ISA(중개형), CMA(RP형), 위탁(종합) etc.
+            const m = line.match(/([A-Za-z가-힣]{2,}[\s]*[\(（][가-힣A-Za-z\s]+[\)）])/);
+            if (m) {
+                const name = m[1].replace(/（/g,'(').replace(/）/g,')').trim();
+                const noise = ['투자 중','내역','관리','불러오기','방금 전','평가금액'];
+                if (!noise.some(n => name.includes(n)) && name.length <= 20) {
+                    accountInput.value = name;
+                    break;
+                }
+            }
+            // Also try plain names like "위탁계좌", "연금저축"
+            const m2 = line.match(/^(위탁계좌|연금저축|퇴직연금|ISA|CMA|종합계좌|해외주식)/i);
+            if (m2) { accountInput.value = line.trim().substring(0, 20); break; }
+        }
+    }
+
+    // 2. Largest number → total
+    const allNumbers = [];
+    for (const line of allLines) {
+        const nums = line.match(/[\d]{1,3}(?:,[\d]{3})+/g) || [];
+        nums.forEach(n => {
+            const val = parseInt(n.replace(/,/g,''));
+            if (val > 10000) allNumbers.push({ val, line });
+        });
+    }
+    allNumbers.sort((a,b) => b.val - a.val);
+    if (allNumbers.length > 0 && !parseNum(document.getElementById('totalAmount').value))
+        document.getElementById('totalAmount').value = allNumbers[0].val.toLocaleString();
+
+    // 3. Cash
+    for (const line of allLines) {
+        if (line.includes('현금')) {
+            const cm = line.match(/[\d,]+/);
+            if (cm) {
+                const val = parseInt(cm[0].replace(/,/g,''));
+                if (val > 0 && !parseNum(document.getElementById('cashAmount').value))
+                    document.getElementById('cashAmount').value = val.toLocaleString();
+            }
+        }
+    }
+
+    // 4. Stocks (process each image in order, dedup across all)
+    const noiseWords = ['평가금액','수익률','총자산','매수','매도','주문','체결','보유종목','계좌','잔고','출금','입금','이체','수량','현재가','매입가','평균','손익','등락','전일','비중','합계','평가손익','투자 중','내역','관리','방금 전','불러오기','평가금','현금','수익'];
+    function isNoise(name) { return noiseWords.some(w=>name.includes(w)) || name.length<2; }
+
+    const stockMap = new Map();
+
+    for (const lines of linesByImage) {
+        for (let i=0; i<lines.length; i++) {
+            const line = lines[i];
+            const match = line.match(/^(.+?)\s+([\d,]{4,})\s*원?\s*$/);
+            if (match) {
+                let name = match[1].trim().replace(/\s*[\d,]+\s*주\s*$/,'').trim();
+                const value = parseInt(match[2].replace(/,/g,''));
+                if (name && value>10000 && !isNoise(name) && !stockMap.has(name)) {
+                    let qty=0;
+                    const qm = line.match(/(\d[\d,]*)\s*주/);
+                    if (qm) qty=parseInt(qm[1].replace(/,/g,''));
+                    if (!qty && i+1<lines.length) { const nq=lines[i+1].match(/^(\d[\d,]*)\s*주/); if(nq) qty=parseInt(nq[1].replace(/,/g,'')); }
+                    if (!qty && i>0) { const pq=lines[i-1].match(/(\d[\d,]*)\s*주/); if(pq) qty=parseInt(pq[1].replace(/,/g,'')); }
+                    stockMap.set(name, { name, qty, value });
+                }
+                continue;
+            }
+            const nameOnly = line.match(/^([A-Za-z가-힣][A-Za-z가-힣0-9\s&]{1,25})$/);
+            if (nameOnly && !isNoise(nameOnly[1].trim())) {
+                const name = nameOnly[1].trim();
+                if (stockMap.has(name)) continue;
+                for (let j=i+1; j<Math.min(i+3,lines.length); j++) {
+                    const nm = lines[j].match(/([\d,]{4,})\s*원/);
+                    if (nm) {
+                        const value = parseInt(nm[1].replace(/,/g,''));
+                        let qty=0;
+                        const qm = lines[j].match(/(\d[\d,]*)\s*주/) || (j>i+1?lines[j-1].match(/(\d[\d,]*)\s*주/):null);
+                        if(qm) qty=parseInt(qm[1].replace(/,/g,''));
+                        if (value>10000) stockMap.set(name, { name, qty, value });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (stockMap.size > 0) {
+        const container = document.getElementById('stockEntries');
+        container.innerHTML = '';
+        stockMap.forEach(st => {
+            const row = addRow();
+            row.querySelector('.s-name').value = st.name;
+            if (st.qty>0) row.querySelector('.s-qty').value = st.qty.toLocaleString();
+            row.querySelector('.s-val').value = st.value.toLocaleString();
+        });
+        addRow(); addRow();
+    }
+}
+
+document.addEventListener('keydown', e => {
+    if (e.key==='Escape' && document.getElementById('modal').classList.contains('show')) closeModal();
+});
+</script>
+</body>
+</html>
